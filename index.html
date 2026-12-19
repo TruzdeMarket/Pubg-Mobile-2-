@@ -1,0 +1,256 @@
+
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>PUBG Mobile 2</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#101820;font-family:Arial;color:white}
+canvas{display:block}
+#hud{position:absolute;top:12px;left:12px;z-index:2;background:#0009;padding:12px;border-radius:12px}
+#health{color:#65ff78;font-weight:bold}
+#controls{position:absolute;bottom:25px;left:20px;right:20px;display:flex;justify-content:space-between;align-items:end;z-index:3;pointer-events:none}
+#stick{width:115px;height:115px;border-radius:50%;background:#ffffff35;border:2px solid #ffffff90;position:relative;pointer-events:auto;touch-action:none}
+#knob{width:48px;height:48px;border-radius:50%;background:#ffffffb0;position:absolute;left:31px;top:31px}
+#fire{width:78px;height:78px;border-radius:50%;background:#d52b35;border:3px solid white;color:white;font-size:17px;font-weight:bold;pointer-events:auto}
+#message{position:absolute;top:45%;width:100%;text-align:center;font-size:30px;font-weight:bold;display:none;text-shadow:0 2px 8px black}
+#help{position:absolute;bottom:8px;left:0;width:100%;text-align:center;color:#ddd;font-size:11px;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="hud">
+  <b>PUBG MOBILE 2</b><br>
+  <span id="health">HP: 100</span><br>
+  <span id="kills">BOT: 0 / 10</span><br>
+  <span id="ammo">O‘q: ∞</span>
+</div>
+<div id="controls">
+  <div id="stick"><div id="knob"></div></div>
+  <button id="fire">FIRE</button>
+</div>
+<div id="help">WASD yoki joystick — yurish | Sichqoncha — kamera | SPACE — otish</div>
+<div id="message"></div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x91b9d0);
+scene.fog = new THREE.Fog(0x91b9d0,45,130);
+
+const camera = new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,200);
+const renderer = new THREE.WebGLRenderer({antialias:false});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+renderer.shadowMap.enabled=false;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x536b42,2));
+const sun=new THREE.DirectionalLight(0xffffff,2);
+sun.position.set(20,35,10);
+scene.add(sun);
+
+const ground=new THREE.Mesh(
+ new THREE.PlaneGeometry(150,150),
+ new THREE.MeshStandardMaterial({color:0x527d42})
+);
+ground.rotation.x=-Math.PI/2;
+scene.add(ground);
+
+const grid=new THREE.GridHelper(150,60,0x466638,0x466638);
+grid.position.y=.03;
+scene.add(grid);
+
+function box(x,y,z,w,h,d,color){
+ const m=new THREE.Mesh(
+  new THREE.BoxGeometry(w,h,d),
+  new THREE.MeshStandardMaterial({color})
+ );
+ m.position.set(x,y,z);
+ scene.add(m);
+ return m;
+}
+
+// Buildings
+for(let i=0;i<12;i++){
+ const x=(Math.random()-.5)*100;
+ const z=(Math.random()-.5)*100;
+ if(Math.hypot(x,z)<13)continue;
+ box(x,2,z,7,4,7,0xb6a58a);
+ box(x,4.1,z,7,.3,7,0x594c40);
+}
+
+// Trees
+for(let i=0;i<90;i++){
+ const x=(Math.random()-.5)*130;
+ const z=(Math.random()-.5)*130;
+ if(Math.hypot(x,z)<15)continue;
+ const trunk=new THREE.Mesh(
+  new THREE.CylinderGeometry(.18,.25,2,6),
+  new THREE.MeshStandardMaterial({color:0x654321})
+ );
+ trunk.position.set(x,1,z);
+ scene.add(trunk);
+ const leaves=new THREE.Mesh(
+  new THREE.ConeGeometry(1.5,4,7),
+  new THREE.MeshStandardMaterial({color:0x1e6332})
+ );
+ leaves.position.set(x,3.6,z);
+ scene.add(leaves);
+}
+
+// Player
+const player=new THREE.Group();
+const body=new THREE.Mesh(
+ new THREE.CapsuleGeometry(.48,.9,4,8),
+ new THREE.MeshStandardMaterial({color:0x284c8a})
+);
+body.position.y=1;
+player.add(body);
+const head=new THREE.Mesh(
+ new THREE.SphereGeometry(.3,10,8),
+ new THREE.MeshStandardMaterial({color:0xd9ad82})
+);
+head.position.y=1.85;
+player.add(head);
+scene.add(player);
+
+let hp=100,kills=0,dead=false;
+const bots=[];
+const botMaterial=new THREE.MeshStandardMaterial({color:0xa92c25});
+
+for(let i=0;i<10;i++){
+ const bot=new THREE.Group();
+ const b=new THREE.Mesh(new THREE.CapsuleGeometry(.45,.8,4,7),botMaterial);
+ b.position.y=.9;
+ bot.add(b);
+ const h=new THREE.Mesh(
+  new THREE.SphereGeometry(.28,8,8),
+  new THREE.MeshStandardMaterial({color:0xd8aa82})
+ );
+ h.position.y=1.75;
+ bot.add(h);
+ bot.position.set((Math.random()-.5)*65,0,(Math.random()-.5)*65);
+ scene.add(bot);
+ bots.push({mesh:bot,hp:3,alive:true});
+}
+
+let joyX=0,joyY=0,yaw=0;
+const keys={};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.code==='Space')shoot()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+
+const stick=document.getElementById('stick');
+const knob=document.getElementById('knob');
+let pointer=null;
+stick.addEventListener('pointerdown',e=>{
+ pointer=e.pointerId;stick.setPointerCapture(pointer);moveJoy(e);
+});
+stick.addEventListener('pointermove',e=>{if(e.pointerId===pointer)moveJoy(e)});
+function moveJoy(e){
+ const r=stick.getBoundingClientRect();
+ let x=e.clientX-(r.left+r.width/2);
+ let y=e.clientY-(r.top+r.height/2);
+ const len=Math.hypot(x,y),max=35;
+ if(len>max){x=x/len*max;y=y/len*max}
+ joyX=x/max;joyY=y/max;
+ knob.style.transform=`translate(${x}px,${y}px)`;
+}
+function resetJoy(){
+ pointer=null;joyX=0;joyY=0;knob.style.transform='';
+}
+stick.addEventListener('pointerup',resetJoy);
+stick.addEventListener('pointercancel',resetJoy);
+
+const raycaster=new THREE.Raycaster();
+function shoot(){
+ if(dead)return;
+ raycaster.setFromCamera(new THREE.Vector2(0,0),camera);
+ const targets=bots.filter(b=>b.alive).map(b=>b.mesh.children[0]);
+ const hit=raycaster.intersectObjects(targets,false);
+ if(hit.length){
+  const bot=bots.find(b=>b.mesh.children[0]===hit[0].object);
+  if(bot){
+   bot.hp--;
+   if(bot.hp<=0){
+    bot.alive=false;scene.remove(bot.mesh);kills++;
+    document.getElementById('kills').textContent=`BOT: ${kills} / 10`;
+    if(kills===10)endGame('G‘ALABA! 🏆');
+   }
+  }
+ }
+}
+document.getElementById('fire').addEventListener('pointerdown',shoot);
+
+function endGame(msg){
+ dead=true;
+ const el=document.getElementById('message');
+ el.textContent=msg;el.style.display='block';
+}
+
+let last=performance.now();
+function animate(now){
+ requestAnimationFrame(animate);
+ const dt=Math.min((now-last)/1000,.05);
+ last=now;
+ if(!dead){
+  const forward=(keys.w||keys.arrowup?-1:0)+(keys.s||keys.arrowdown?1:0)-joyY;
+  const side=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+joyX;
+  const dir=new THREE.Vector3(side,0,forward);
+  if(dir.length()>1)dir.normalize();
+  const speed=8;
+  const dx=dir.x*Math.cos(yaw)-dir.z*Math.sin(yaw);
+  const dz=dir.x*Math.sin(yaw)+dir.z*Math.cos(yaw);
+  player.position.x+=dx*speed*dt;
+  player.position.z+=dz*speed*dt;
+  player.position.x=THREE.MathUtils.clamp(player.position.x,-70,70);
+  player.position.z=THREE.MathUtils.clamp(player.position.z,-70,70);
+  if(dir.length()>.1)player.rotation.y=Math.atan2(dx,dz);
+
+  // Camera follows player
+  const target=new THREE.Vector3(
+   player.position.x+Math.sin(yaw)*10,
+   7,
+   player.position.z+Math.cos(yaw)*10
+  );
+  camera.position.lerp(target,Math.min(dt*5,1));
+  camera.lookAt(player.position.x,1.3,player.position.z);
+
+  // Bot movement and damage
+  for(const bot of bots){
+   if(!bot.alive)continue;
+   const dist=bot.mesh.position.distanceTo(player.position);
+   if(dist>2.3){
+    const d=player.position.clone().sub(bot.mesh.position).normalize();
+    bot.mesh.position.addScaledVector(d,2*dt);
+    bot.mesh.lookAt(player.position);
+   }else{
+    bot.cooldown=(bot.cooldown||0)-dt;
+    if(bot.cooldown<=0){
+     hp=Math.max(0,hp-5);
+     bot.cooldown=1;
+     document.getElementById('health').textContent='HP: '+hp;
+     if(hp<=0)endGame('O‘YIN TUGADI');
+    }
+   }
+  }
+ }
+ renderer.render(scene,camera);
+}
+camera.position.set(0,7,10);
+camera.lookAt(0,1,0);
+requestAnimationFrame(animate);
+
+addEventListener('resize',()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
